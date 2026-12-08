@@ -1,0 +1,21 @@
+# generated / datasets / build artifacts
+data/
+results/
+docs/
+*.zip
+*.docx
+reports/*.pdf
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

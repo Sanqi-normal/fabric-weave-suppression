@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>织物底纹抑制与局部细节保护</title>
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="eyebrow">数字图像处理 · 课程设计</div>
+      <h1>织物底纹抑制<span class="sep">/</span>局部细节保护</h1>
+      <p class="subtitle">面向起毛起球观察的局部近摄图像辅助处理工具</p>
+    </div>
+    <div class="top-actions">
+      <span class="status-pill"><i></i> 本地运行</span>
+      <button class="ghost small" id="btnMethod">方法说明</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="rail">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step">01</span>
+            <h2>图像源</h2>
+          </div>
+          <span class="mini-note">预置 / 上传</span>
+        </div>
+        <div class="segmented" id="sourceTabs">
+          <button class="active" data-source-tab="preset">预置案例</button>
+          <button data-source-tab="upload">上传照片</button>
+        </div>
+
+        <div id="presetPane">
+          <div class="chips" id="groupChips"></div>
+          <div class="preset-grid" id="presetGrid"></div>
+          <p class="hint">点击缩略图加载；默认案例为斜纹清晰的棉混纺样张。</p>
+        </div>
+
+        <div id="uploadPane" hidden>
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden />
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <strong>拖入照片，或点击选择</strong>
+            <span>PNG / JPG / WEBP / BMP / TIFF，上限 24 MB</span>
+          </label>
+          <div class="upload-status" id="uploadStatus" hidden></div>
+          <p class="hint">照片仅保存在本机 <code>data/uploads</code>，不会上传到外部服务。</p>
+        </div>
+
+        <p class="disclaimer">输出为辅助观察结果，不构成毛球检测或起球等级判定。</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step">02</span>
+            <h2>处理区域</h2>
+          </div>
+          <span class="mini-note" id="cropState">整图</span>
+        </div>
+        <div class="button-row">
+          <button class="ghost" id="btnCrop">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2m14-4h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2m14 4h2a2 2 0 0 0 2-2v-2M8 8h8v8H8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            框选区域
+          </button>
+          <button class="ghost" id="btnFull">使用整图</button>
+        </div>
+        <div class="readout" id="cropReadout">当前区域：整幅图像</div>
+        <p class="hint">框选后只在选区内估计底纹，适合织纹方向或光照不均的照片；原图与结果始终同步缩放。</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step">03</span>
+            <h2>处理设置</h2>
+          </div>
+          <span class="mini-note" id="methodEcho">局部 + 保护</span>
+        </div>
+
+        <div class="method-list" id="methodList">
+          <label class="method-card active" data-method="full">
+            <input type="radio" name="method" value="full" checked />
+            <span class="method-title">局部 + 细节保护 <em>推荐</em></span>
+            <span class="method-desc">重叠窗口估计 + 多尺度保护，优先减少误伤。</span>
+          </label>
+          <label class="method-card" data-method="local">
+            <input type="radio" name="method" value="local" />
+            <span class="method-title">局部自适应</span>
+            <span class="method-desc">跟随局部纹路变化，不启用保护权重。</span>
+          </label>
+          <label class="method-card" data-method="baseline">
+            <input type="radio" name="method" value="baseline" />
+            <span class="method-title">全局陷波基线</span>
+            <span class="method-desc">整图 FFT + 高斯陷波，用于建立对照。</span>
+          </label>
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-head">
+            <label for="strength">处理强度 <span class="mono" id="strengthValue">0.90</span></label>
+            <span class="mini-note">s</span>
+          </div>
+          <input type="range" id="strength" min="0" max="100" value="90" />
+          <div class="slider-foot"><span>保守</span><span>积极</span></div>
+        </div>
+
+        <details class="advanced" id="advanced">
+          <summary>高级参数 <span class="mini-note">周期峰 / 陷波宽度 / 窗口</span></summary>
+          <div class="field-grid">
+            <label>最大周期峰
+              <input type="number" id="maxPeaks" min="2" max="24" step="1" value="10" />
+            </label>
+            <label>陷波宽度（频域 px）
+              <input type="number" id="notchSigma" min="1" max="8" step="0.1" value="3.2" />
+            </label>
+            <label>局部窗口（px）
+              <input type="number" id="winSize" min="64" max="512" step="16" value="192" />
+            </label>
+            <label>保护权重增益
+              <input type="number" id="protectionGain" min="0" max="2" step="0.05" value="1" />
+            </label>
+          </div>
+          <p class="hint">窗口过小难以覆盖完整周期；过大容易混合不同结构。默认值在 500 px 样张上校准。</p>
+        </details>
+
+        <div class="button-row run-row">
+          <button class="primary" id="btnRun">开始处理</button>
+          <button class="ghost" id="btnDefaults">恢复默认</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step">04</span>
+            <h2>导出</h2>
+          </div>
+          <span class="mini-note">PNG / ZIP</span>
+        </div>
+        <div class="button-row">
+          <button class="ghost" id="btnExportResult" disabled>结果图</button>
+          <button class="ghost" id="btnExportBundle" disabled>分析包</button>
+        </div>
+        <p class="hint">分析包包含结果图、原图、被抑制分量与参数报告，便于整理课程材料。</p>
+      </section>
+
+      <div class="rail-run">
+        <div class="rail-run-text">
+          <span class="mini-note">当前</span>
+          <strong id="railSummary">局部 + 保护 · s 0.90</strong>
+        </div>
+        <button class="primary" id="btnRunRail">开始处理</button>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-toolbar">
+        <div class="toolbar-left">
+          <span class="stage-label">同步对照</span>
+          <span class="divider"></span>
+          <span class="mini-note" id="imageMeta">—</span>
+        </div>
+        <div class="toolbar-right">
+          <button class="icon-btn" id="zoomOut" title="缩小">−</button>
+          <span class="zoom-value mono" id="zoomValue">100%</span>
+          <button class="icon-btn" id="zoomIn" title="放大">＋</button>
+          <button class="ghost small" id="zoomFit">适应窗口</button>
+          <span class="divider"></span>
+          <button class="icon-btn" id="btnExportQuick" title="导出结果图" aria-label="导出结果图">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="compare" id="compare">
+        <div class="image-panel">
+          <div class="image-label">
+            <span>原图</span>
+            <span class="mono" id="origSize">—</span>
+          </div>
+          <div class="canvas-wrap" id="origWrap">
+            <canvas id="origCanvas"></canvas>
+            <div class="crop-hint" id="cropHint">在图像上拖动，框选织纹区域</div>
+          </div>
+        </div>
+        <div class="image-panel">
+          <div class="image-label">
+            <span>处理结果</span>
+            <span class="mono" id="resSize">—</span>
+          </div>
+          <div class="canvas-wrap" id="resWrap">
+            <canvas id="resCanvas"></canvas>
+            <button class="hold-compare" id="holdCompare" type="button">按住查看原图</button>
+            <div class="empty-state" id="emptyState">
+              <span class="empty-mark"></span>
+              <strong>等待处理</strong>
+              <span>加载案例后自动生成，或点击「开始处理」</span>
+            </div>
+            <div class="loading" id="loading" hidden>
+              <span class="spinner"></span>
+              <strong>正在估计周期性底纹…</strong>
+              <span>局部窗口分析与多尺度保护</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats-bar" id="statsBar">
+        <div class="stat"><span>处理耗时</span><strong>—</strong></div>
+        <div class="stat"><span>周期峰</span><strong>—</strong></div>
+        <div class="stat"><span>平均置信度</span><strong>—</strong></div>
+        <div class="stat"><span>保护权重</span><strong>—</strong></div>
+        <div class="stat"><span>频带衰减</span><strong>—</strong></div>
+        <div class="stat"><span>越界像素</span><strong>—</strong></div>
+      </div>
+      <div class="warnings" id="warnings"></div>
+      <p class="stage-note">底纹抑制通常较细微：建议放大对照，或在「底纹分量」中查看被减去的周期结构。按住结果图右下角可临时查看原图。</p>
+
+      <div class="analysis">
+        <div class="tabs" id="analysisTabs" role="tablist">
+          <button class="active" data-tab="texture" role="tab">底纹分量</button>
+          <button data-tab="spectrum" role="tab">频谱对照</button>
+          <button data-tab="wavelet" role="tab">多尺度响应</button>
+          <button data-tab="experiment" role="tab">实验摘要</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-texture">
+          <div class="analysis-grid texture-grid">
+            <figure class="figure wide">
+              <div class="figure-frame dark"><img id="imgTexture" alt="估计的底纹分量" /></div>
+              <figcaption>
+                <strong>被抑制的纹理分量 T</strong>
+                <span>红 / 蓝表示亮 / 暗底纹，已放大显示。它不是毛球检测结果。</span>
+              </figcaption>
+            </figure>
+            <div class="map-stack">
+              <figure class="figure">
+                <div class="figure-frame"><img id="imgConfidence" alt="局部周期性置信度" /></div>
+                <figcaption><strong>局部置信度 C</strong><span>越亮表示该处周期峰越清晰。</span></figcaption>
+              </figure>
+              <figure class="figure">
+                <div class="figure-frame"><img id="imgProtection" alt="细节保护权重" /></div>
+                <figcaption><strong>保护权重 P</strong><span>越亮表示越少处理，偏向保留细节。</span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-spectrum">
+          <div class="analysis-grid">
+            <figure class="figure">
+              <div class="figure-frame dark"><img id="imgSpecBefore" alt="处理前频谱" /></div>
+              <figcaption><strong>处理前频谱</strong><span>绿色圆圈为检测到的周期峰，中心为直流。</span></figcaption>
+            </figure>
+            <figure class="figure">
+              <div class="figure-frame dark"><img id="imgSpecAfter" alt="处理后频谱" /></div>
+              <figcaption><strong>处理后频谱</strong><span>同一色阶下观察对应频带能量变化。</span></figcaption>
+            </figure>
+          </div>
+          <div class="table-wrap">
+            <table class="peak-table" id="peakTable">
+              <thead><tr><th>#</th><th>周期 / px</th><th>方向 / °</th><th>突出度</th><th>幅值</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-wavelet">
+          <div class="analysis-grid wavelet-grid">
+            <figure class="figure wide">
+              <div class="figure-frame dark"><img id="imgWavelet" alt="Haar 多尺度细节响应" /></div>
+              <figcaption>
+                <strong>Haar 细节响应（细 → 粗）</strong>
+                <span>左上为第 1 层最细尺度，右下为第 4 层。响应图用于解释处理过程，不标注毛球。</span>
+              </figcaption>
+            </figure>
+            <div class="method-note">
+              <h3>如何读这张图</h3>
+              <p>细尺度响应包含纱线边缘、毛羽和部分织纹；粗尺度更接近团状结构。方法并不假设「高频就是绒毛」，而是把多尺度响应与局部周期置信度、紧凑结构显著性组合成保护权重。</p>
+              <p class="muted">当目标与底纹同频时，仅靠频率无法区分；需要在原图对照下检查是否误伤。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-experiment">
+          <div id="experimentBody">
+            <div class="experiment-placeholder">
+              <strong>实验摘要</strong>
+              <p>运行 <code>python scripts/run_experiments.py</code> 后，这里会显示合成诊断与真实样张的对比结果。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="methodDialog">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow">方法说明</span>
+        <h2>先估计底纹，再决定“少处理”</h2>
+      </div>
+      <button class="icon-btn" id="dialogClose" aria-label="关闭">×</button>
+    </div>
+    <div class="formula">I<sub>out</sub> = I<sub>in</sub> − s · C · (1 − P) · T</div>
+    <div class="dialog-grid">
+      <div>
+        <h3>符号</h3>
+        <ul class="plain-list">
+          <li><b>s</b> 处理强度，由滑块控制。</li>
+          <li><b>C</b> 局部周期性置信度：窗口内周期峰是否清晰。</li>
+          <li><b>P</b> 细节保护权重：紧凑结构、残余细节与同频局部目标。</li>
+          <li><b>T</b> 从亮度通道估计的周期底纹分量。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>流程</h3>
+        <ol class="plain-list">
+          <li>LAB 亮度通道 → 周期峰估计。</li>
+          <li>全局陷波基线 / 重叠窗口局部自适应。</li>
+          <li>Haar 多尺度与频带幅度显著性构造保护权重。</li>
+          <li>按公式重建，检查越界、光晕与接缝。</li>
+        </ol>
+      </div>
+    </div>
+    <h3>适用边界</h3>
+    <p class="muted">面向拍摄清晰、织物区域明确的局部照片。规则性弱、底纹弯曲、目标与底纹同频或清晰度不足时，方法会自动保守处理；输出不能替代人工起球评级。</p>
+    <div class="dialog-foot">
+      <span>课程设计演示 · 本地运行</span>
+      <button class="primary" id="dialogOk">知道了</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
