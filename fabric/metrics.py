@@ -4,7 +4,37 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
-from skimage.metrics import structural_similarity
+
+try:
+    from skimage.metrics import structural_similarity as _skimage_ssim
+except ImportError:
+    _skimage_ssim = None
+
+
+def _ssim_fallback(a: np.ndarray, b: np.ndarray, data_range: float = 1.0, win_size: int = 7) -> float:
+    """Pure OpenCV/NumPy SSIM fallback when scikit-image is not installed."""
+    c1 = (0.01 * data_range) ** 2
+    c2 = (0.03 * data_range) ** 2
+    k = (win_size, win_size)
+    a32 = a.astype(np.float32)
+    b32 = b.astype(np.float32)
+    mu1 = cv2.boxFilter(a32, cv2.CV_32F, k, borderType=cv2.BORDER_REFLECT)
+    mu2 = cv2.boxFilter(b32, cv2.CV_32F, k, borderType=cv2.BORDER_REFLECT)
+    mu1_sq = mu1 * mu1
+    mu2_sq = mu2 * mu2
+    mu12 = mu1 * mu2
+    s1_sq = cv2.boxFilter(a32 * a32, cv2.CV_32F, k, borderType=cv2.BORDER_REFLECT) - mu1_sq
+    s2_sq = cv2.boxFilter(b32 * b32, cv2.CV_32F, k, borderType=cv2.BORDER_REFLECT) - mu2_sq
+    s12 = cv2.boxFilter(a32 * b32, cv2.CV_32F, k, borderType=cv2.BORDER_REFLECT) - mu12
+    num = (2.0 * mu12 + c1) * (2.0 * s12 + c2)
+    den = (mu1_sq + mu2_sq + c1) * (s1_sq + s2_sq + c2)
+    return float(np.mean(num / np.maximum(den, 1e-12)))
+
+
+def _ssim(a: np.ndarray, b: np.ndarray, data_range: float = 1.0, win_size: int = 7) -> float:
+    if _skimage_ssim is not None:
+        return float(_skimage_ssim(a, b, data_range=data_range, win_size=win_size))
+    return _ssim_fallback(a, b, data_range=data_range, win_size=win_size)
 
 
 def luminance(rgb: np.ndarray) -> np.ndarray:
@@ -66,8 +96,8 @@ def synthetic_metrics(case, original_rgb: np.ndarray, result_rgb: np.ndarray) ->
     psnr_out = _psnr(dst, clean)
     side = min(src.shape)
     win = min(7, side if side % 2 == 1 else side - 1)
-    ssim_in = float(structural_similarity(src, clean, data_range=1.0, win_size=win))
-    ssim_out = float(structural_similarity(dst, clean, data_range=1.0, win_size=win))
+    ssim_in = _ssim(src, clean, data_range=1.0, win_size=win)
+    ssim_out = _ssim(dst, clean, data_range=1.0, win_size=win)
 
     return {
         "bg_rmse_in": bg_in,
@@ -96,8 +126,6 @@ def real_image_metrics(
     """No ground truth: report texture-band reduction and structure retention."""
     src = luminance(original_rgb)
     dst = luminance(result_rgb)
-    # High-pass structure retention: gradient correlation, robust to a global
-    # brightness shift. Values close to 1 mean edges were not rearranged.
     gx0 = cv2.Sobel(src, cv2.CV_32F, 1, 0, ksize=3)
     gy0 = cv2.Sobel(src, cv2.CV_32F, 0, 1, ksize=3)
     gx1 = cv2.Sobel(dst, cv2.CV_32F, 1, 0, ksize=3)
@@ -110,6 +138,7 @@ def real_image_metrics(
         "std_out": float(dst.std()),
         "mean_abs_change": float(np.mean(np.abs(dst - src))),
         "band_reduction_db": float(stats.get("band_energy_reduction_db", 0.0)),
+        "estimated_texture_suppression_db": float(stats.get("estimated_texture_suppression_db", 0.0)),
         "clipping_pct": float(stats.get("clipping_pct", 0.0)),
         "runtime_ms": float(stats.get("timing_ms", {}).get("total", 0.0)),
         "peak_count": int(stats.get("peak_count", 0)),

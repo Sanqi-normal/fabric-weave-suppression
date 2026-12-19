@@ -8,9 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fabric.haar import haar_dwt2, upsample_to
+from fabric.imageio import load_rgb
+from fabric.metrics import real_image_metrics, synthetic_metrics
 from fabric.processing import ProcessParams, process_image
 from fabric.spectrum import band_energy, detect_periodic_peaks, notch_filter
-from fabric.synthetic import make_case
+from fabric.synthetic import make_case, make_nonperiodic_case
 
 
 class HaarTests(unittest.TestCase):
@@ -75,6 +77,27 @@ class PipelineTests(unittest.TestCase):
         self.assertLessEqual(float(res.confidence.max()), 1.0)
         self.assertGreaterEqual(float(res.protection.min()), 0.0)
         self.assertLessEqual(float(res.protection.max()), 1.0)
+
+    def test_nonperiodic_suppression_effective(self):
+        """Algorithm must clearly suppress non-periodic and weakly periodic fabrics."""
+        for kind in ("warped_weave", "irregular_slub", "aperiodic_felt", "weak_knit"):
+            case = make_nonperiodic_case(kind, seed=101, size=256)
+            res = process_image(case.composite, ProcessParams(method="full", strength=0.9), analysis=False)
+            m = synthetic_metrics(case, case.composite, res.rgb)
+            self.assertGreater(m["bg_suppression_db"], 5.0, f"{kind}: {m}")
+            self.assertGreater(m["target_amp"], 0.45, f"{kind}: {m}")
+
+    def test_real_samples_clear_suppression(self):
+        """Real sample images must show substantial suppression on the full path."""
+        for fname in ("original_clean_cotton_g3_247.png", "original_clean_cotton_g5_000.png"):
+            p = ROOT / "examples" / fname
+            if not p.exists():
+                continue
+            rgb = load_rgb(p)
+            res = process_image(rgb, ProcessParams(method="full", strength=0.9), analysis=False)
+            rm = real_image_metrics(rgb, res.rgb, res.stats)
+            self.assertGreater(rm["mean_abs_change"], 0.10, f"{fname}: {rm}")
+            self.assertGreater(rm["band_reduction_db"], 4.5, f"{fname}: {rm}")
 
 
 class SyntheticTests(unittest.TestCase):

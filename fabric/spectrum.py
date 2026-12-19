@@ -1,19 +1,35 @@
-"""Frequency-domain tools: periodic peak detection and Gaussian notch filtering.
+"""Frequency-domain tools: periodic peak detection and adaptive notch filtering.
 
-The baseline follows the course pipeline:
-    grayscale -> FFT -> periodic peak estimation -> Gaussian notch -> inverse FFT
-Peaks are detected from a Hann-windowed spectrum, while actual filtering is
-performed on reflect-padded data to reduce circular wrap-around.
+Peaks are detected from a Hann-windowed spectrum using DC-masked, scale-aware
+local spectral background estimation so coarse low-frequency weaves are not
+suppressed by DC leakage. Actual filtering is performed on reflect-padded data
+to reduce circular wrap-around, with optional broadband spectral-excess
+attenuation to handle quasi-periodic / warped / harmonic-rich weaves.
 """
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
-from scipy.ndimage import gaussian_filter, maximum_filter
+from scipy.ndimage import maximum_filter
 
 
 def hann2d(h: int, w: int) -> np.ndarray:
     return np.outer(np.hanning(h), np.hanning(w)).astype(np.float32)
+
+
+def _blur2d(arr: np.ndarray, sigma: float) -> np.ndarray:
+    """Fast 2-D Gaussian blur via OpenCV with replicate border."""
+    s = float(sigma)
+    if s <= 1e-4:
+        return arr.astype(np.float32, copy=True)
+    return cv2.GaussianBlur(
+        arr.astype(np.float32, copy=False),
+        (0, 0),
+        sigmaX=s,
+        sigmaY=s,
+        borderType=cv2.BORDER_REPLICATE,
+    )
 
 
 def frequency_grid(shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -34,6 +50,19 @@ def spectrum_magnitude(gray: np.ndarray) -> np.ndarray:
     return np.log1p(mag)
 
 
+def _dc_masked_background(
+    mag_s: np.ndarray,
+    radius: np.ndarray,
+    min_freq: float,
+    bg_sigma: float,
+) -> np.ndarray:
+    """Compute local spectral floor while excluding DC leakage."""
+    bg_mask = (radius >= min_freq * 0.7).astype(np.float32)
+    num = _blur2d(mag_s * bg_mask, bg_sigma)
+    den = _blur2d(bg_mask, bg_sigma) + 1e-9
+    return num / den
+
+
 def detect_periodic_peaks(
     gray: np.ndarray,
     min_freq: float = 0.03,
@@ -45,8 +74,9 @@ def detect_periodic_peaks(
     """Detect isolated periodic spectral peaks.
 
     A peak is kept when it is a local maximum, lies in the useful radial band
-    and is ``prominence`` times brighter than its local spectral background.
-    Peaks are greedily de-duplicated, including their conjugate counterparts.
+    and is ``prominence`` times brighter than its DC-masked local spectral
+    background. Peaks are greedily de-duplicated, including their conjugate
+    counterparts.
     """
     g = np.asarray(gray, dtype=np.float32)
     h, w = g.shape
@@ -56,19 +86,20 @@ def detect_periodic_peaks(
     g = g - float(g.mean())
     win = hann2d(h, w)
     mag = np.abs(np.fft.fftshift(np.fft.fft2(g * win)))
-    mag_s = gaussian_filter(mag, 0.8)
-
-    # Local background via a broad Gaussian: a weave peak is narrow, so the
-    # smoothed spectrum is dominated by the surrounding spectral floor.
-    bg = gaussian_filter(mag_s, 4.0, mode="nearest")
-    ratio = mag_s / (bg + 1e-9)
+    mag_s = _blur2d(mag, 0.8)
 
     fy, fx, radius = frequency_grid((h, w))
     valid = (radius >= min_freq) & (radius <= max_freq)
     if not np.any(valid):
         return []
-    floor = float(np.percentile(mag_s[valid], 70.0))
 
+    # Scale-aware DC-masked spectral background so low-frequency weave peaks
+    # in smaller tiles are not drowned out by DC leakage.
+    bg_sigma = float(np.clip(min(h, w) / 64.0, 2.2, 4.5))
+    bg = _dc_masked_background(mag_s, radius, min_freq, bg_sigma)
+    ratio = mag_s / (bg + 1e-9)
+
+    floor = float(np.percentile(mag_s[valid], 65.0))
     is_max = mag_s >= maximum_filter(mag_s, size=3, mode="nearest")
     cand = valid & is_max & (ratio >= prominence) & (mag_s >= floor)
     yy, xx = np.nonzero(cand)
@@ -83,9 +114,6 @@ def detect_periodic_peaks(
     min_sq = float(min_distance**2)
     for idx in order:
         py, px = float(fy[yy[idx], xx[idx]]), float(fx[yy[idx], xx[idx]])
-        # Skip if too close (in spectrum pixels) to an accepted peak or its
-        # conjugate. Frequency values are cycles/pixel, so scale back by the
-        # image size before applying the distance threshold.
         too_close = False
         for ay, ax in accepted:
             if ((py - ay) * h) ** 2 + ((px - ax) * w) ** 2 < min_sq:
@@ -122,7 +150,10 @@ def _pad(gray: np.ndarray, pad_frac: float) -> tuple[np.ndarray, int, int]:
 
 def _fft_freqs(shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
     h, w = shape
-    return np.fft.fftfreq(h).astype(np.float32).reshape(-1, 1), np.fft.fftfreq(w).astype(np.float32).reshape(1, -1)
+    return (
+        np.fft.fftfreq(h).astype(np.float32).reshape(-1, 1),
+        np.fft.fftfreq(w).astype(np.float32).reshape(1, -1),
+    )
 
 
 def notch_attenuation(
@@ -166,6 +197,55 @@ def notch_filter(
     filtered = np.real(np.fft.ifft2(spec * (1.0 - att)))
     filtered = filtered[ph : ph + h, pw : pw + w]
     return filtered.astype(np.float32), att
+
+
+def broadband_notch_filter(
+    gray: np.ndarray,
+    peaks: list[dict],
+    sigma_px: float = 3.6,
+    pad_frac: float = 0.12,
+    min_freq: float = 0.02,
+    max_freq: float = 0.45,
+    excess_thresh: float = 2.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Adaptive notch combining explicit peaks with soft spectral-excess suppression.
+
+    In addition to Gaussian notches around detected periodic peaks (and their
+    harmonics), any spectral ridge/arc in ``[min_freq, max_freq]`` whose
+    magnitude exceeds ``excess_thresh`` times the local DC-masked floor is
+    smoothly attenuated. This captures broadened quasi-periodic lobes, curved
+    weaves, and intermodulation harmonics without disturbing compact targets.
+    """
+    g = np.asarray(gray, dtype=np.float32)
+    h, w = g.shape
+    padded, ph, pw = _pad(g, pad_frac)
+    H, W = padded.shape
+    spec = np.fft.fft2(padded)
+
+    att = (
+        notch_attenuation(padded.shape, peaks, sigma_px, reference_side=min(h, w))
+        if peaks
+        else np.zeros((H, W), dtype=np.float32)
+    )
+
+    mag = np.abs(np.fft.fftshift(spec)).astype(np.float32)
+    mag_s = _blur2d(mag, 1.0)
+    _, _, radius = frequency_grid((H, W))
+    valid = (radius >= min_freq) & (radius <= max_freq)
+    bg_sigma = float(np.clip(min(H, W) / 48.0, 3.0, 7.0))
+    bg = _dc_masked_background(mag_s, radius, min_freq, bg_sigma)
+    ratio = mag_s / (bg + 1e-9)
+
+    excess = np.where(
+        valid & (ratio > excess_thresh),
+        np.clip((ratio - excess_thresh) / (ratio + 1e-6), 0.0, 0.95),
+        0.0,
+    ).astype(np.float32)
+    excess = _blur2d(excess, 1.2)
+    att = np.maximum(att, np.fft.ifftshift(excess))
+
+    filtered = np.real(np.fft.ifft2(spec * (1.0 - att)))
+    return filtered[ph : ph + h, pw : pw + w].astype(np.float32), att
 
 
 def band_components(

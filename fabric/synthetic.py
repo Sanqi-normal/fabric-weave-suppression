@@ -207,3 +207,113 @@ def save_showcase(out_dir: str | Path, n: int = 6, size: int = 384) -> list[dict
         json.dumps({"cases": items}, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return items
+
+
+def make_nonperiodic_case(
+    kind: str = "aperiodic_felt",
+    seed: int = 101,
+    size: int = 384,
+) -> SyntheticCase:
+    """Generate non-strongly-periodic / quasi-periodic / aperiodic fabric cases.
+
+    Supported ``kind`` values:
+        warped_weave   : strongly curved / perspective-distorted weave
+        irregular_slub : random-spacing irregular linen/slub yarns
+        aperiodic_felt : isotropic band-pass non-periodic felt/fleece texture
+        weak_knit      : weak-contrast warped knit buried in fibrous noise
+    """
+    rng = np.random.default_rng(int(seed))
+    x, y = _grid(size)
+
+    low = gaussian_filter(rng.normal(0.0, 1.0, (size, size)).astype(np.float32), size * 0.12)
+    low = (low - low.mean()) / (low.std() + 1e-6)
+    base = 0.55 + 0.09 * low
+
+    if kind == "warped_weave":
+        xn = (x - size / 2.0) / size
+        yn = (y - size / 2.0) / size
+        u = x * (1.0 + 0.45 * yn) + 28.0 * np.sin(2.0 * np.pi * yn * 1.1)
+        v = y * (1.0 - 0.35 * xn) + 24.0 * np.cos(2.0 * np.pi * xn * 0.9)
+        w1 = np.sin(2.0 * np.pi * u / 13.0) + 0.35 * np.sin(4.0 * np.pi * u / 13.0 + 0.6)
+        w2 = np.sin(2.0 * np.pi * v / 15.0) + 0.30 * np.sin(4.0 * np.pi * v / 15.0 + 1.1)
+        weave = (0.085 * w1 + 0.075 * w2).astype(np.float32)
+    elif kind == "irregular_slub":
+        weave = np.zeros((size, size), dtype=np.float32)
+        pos = 0.0
+        while pos < size:
+            step = rng.uniform(5.0, 17.0)
+            thick = rng.uniform(1.2, 3.2)
+            amp = rng.uniform(0.06, 0.14)
+            wiggle = rng.uniform(-1.5, 1.5) * np.sin(2.0 * np.pi * y[:, 0] / rng.uniform(40, 120))
+            dist = x - (pos + wiggle[:, None])
+            weave += (amp * np.exp(-0.5 * (dist / thick) ** 2)).astype(np.float32)
+            pos += step
+        pos = 0.0
+        while pos < size:
+            step = rng.uniform(6.0, 19.0)
+            thick = rng.uniform(1.2, 3.0)
+            amp = rng.uniform(0.05, 0.12)
+            wiggle = rng.uniform(-1.5, 1.5) * np.sin(2.0 * np.pi * x[0, :] / rng.uniform(40, 120))
+            dist = y - (pos + wiggle[None, :])
+            weave += (amp * np.exp(-0.5 * (dist / thick) ** 2)).astype(np.float32)
+            pos += step
+        weave = weave - gaussian_filter(weave, 14.0)
+        weave = (weave / (weave.std() + 1e-6) * 0.095).astype(np.float32)
+    elif kind == "aperiodic_felt":
+        n = rng.normal(0.0, 1.0, (size, size)).astype(np.float32)
+        tex = gaussian_filter(n, 1.6) - gaussian_filter(n, 5.5)
+        tex2 = gaussian_filter(rng.normal(0.0, 1.0, (size, size)).astype(np.float32), 0.9)
+        weave = 0.75 * (tex / (tex.std() + 1e-6)) + 0.25 * (tex2 / (tex2.std() + 1e-6))
+        weave = (weave / (weave.std() + 1e-6) * 0.085).astype(np.float32)
+    else:  # weak_knit
+        p1, p2 = 14.0, 11.0
+        warp = 2.2 * np.sin(2.0 * np.pi * x / (size * 0.7))
+        w1 = np.sin(2.0 * np.pi * (x * 0.95 + y * 0.31) / p1 + warp)
+        w2 = np.sin(2.0 * np.pi * (-x * 0.28 + y * 0.96) / p2 - warp)
+        n = rng.normal(0.0, 1.0, (size, size)).astype(np.float32)
+        fib = gaussian_filter(n, 1.3) - gaussian_filter(n, 4.5)
+        fib = fib / (fib.std() + 1e-6)
+        weave = (0.038 * w1 + 0.032 * w2 + 0.065 * fib).astype(np.float32)
+
+    target = np.zeros((size, size), dtype=np.float32)
+    target_mask = np.zeros((size, size), dtype=bool)
+    patch_mask = np.zeros((size, size), dtype=bool)
+    for _ in range(7):
+        cx, cy = rng.uniform(0.12, 0.88) * size, rng.uniform(0.12, 0.88) * size
+        sigma = rng.uniform(3.5, 9.5)
+        sx, sy = sigma * rng.uniform(0.9, 1.6), sigma * rng.uniform(0.9, 1.6)
+        ang = rng.uniform(0, np.pi)
+        xr = (x - cx) * np.cos(ang) + (y - cy) * np.sin(ang)
+        yr = -(x - cx) * np.sin(ang) + (y - cy) * np.cos(ang)
+        amp = rng.choice([-1.0, 1.0]) * rng.uniform(0.14, 0.30)
+        blob = (amp * np.exp(-(xr**2 / (2 * sx**2) + yr**2 / (2 * sy**2)))).astype(np.float32)
+        target += blob
+        target_mask |= np.abs(blob) > 0.025
+    for _ in range(4):
+        stroke, mask = _random_stroke(rng, (size, size), rng.uniform(0.12, 0.24))
+        target += stroke
+        target_mask |= mask
+
+    target_mask = cv2.dilate(target_mask.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    background_mask = ~target_mask
+    clean = np.clip(base + target, 0.0, 1.0).astype(np.float32)
+    sensor = rng.normal(0.0, 0.008, (size, size)).astype(np.float32)
+    composite = np.clip(clean + weave + sensor, 0.0, 1.0).astype(np.float32)
+    rgb = np.repeat(composite[..., None], 3, axis=2)
+    meta = {
+        "seed": int(seed),
+        "size": int(size),
+        "kind": kind,
+        "target_coverage": float(target_mask.mean()),
+    }
+    return SyntheticCase(
+        seed=int(seed),
+        composite=rgb,
+        clean=clean,
+        base=base.astype(np.float32),
+        target=target,
+        target_mask=target_mask,
+        background_mask=background_mask,
+        patch_mask=patch_mask,
+        meta=meta,
+    )

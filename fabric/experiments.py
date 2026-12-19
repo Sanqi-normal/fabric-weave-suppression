@@ -16,14 +16,14 @@ import matplotlib.pyplot as plt
 from .imageio import load_rgb, save_rgb
 from .metrics import real_image_metrics, synthetic_metrics
 from .processing import ProcessParams, process_image
-from .synthetic import make_case
+from .synthetic import make_case, make_nonperiodic_case
 
 ROOT = Path(__file__).resolve().parents[1]
 
 METHODS = [
     ("baseline", "Global notch"),
-    ("local", "Local adaptive"),
-    ("full", "Local + protection"),
+    ("local", "Local hybrid"),
+    ("full", "Hybrid + protection"),
 ]
 COLORS = {"baseline": "#c25a3a", "local": "#3f7f8f", "full": "#2f5d46"}
 
@@ -172,6 +172,7 @@ def run_synthetic(
     _plot_tradeoff(out, rows)
 
     sweep = _run_parameter_sweep(out, strength)
+    nonperiodic = run_nonperiodic_cases(out, strength=strength, size=384, seed=101)
 
     if overwrite_showcase:
         from .synthetic import save_showcase
@@ -185,6 +186,7 @@ def run_synthetic(
         "methods": summary_methods,
         "paired": paired,
         "sweep": sweep,
+        "nonperiodic": nonperiodic,
         "figures": {
             "bars": "results/synthetic/fig_metrics.png",
             "tradeoff": "results/synthetic/fig_tradeoff.png",
@@ -193,6 +195,7 @@ def run_synthetic(
             "strength": "results/synthetic/fig_strength.png",
             "notch": "results/synthetic/fig_notch.png",
             "window": "results/synthetic/fig_window.png",
+            "nonperiodic": "results/synthetic/fig_nonperiodic_cases.png",
         },
         "notes": (
             "合成案例含已知背景与目标；背景抑制用背景区相对清洁参考的 RMSE 衰减衡量，"
@@ -456,9 +459,12 @@ def run_real(
                 for key in (
                     "gradient_corr",
                     "band_reduction_db",
+                    "estimated_texture_suppression_db",
                     "clipping_pct",
                     "runtime_ms",
                     "mean_abs_change",
+                    "std_in",
+                    "std_out",
                     "peak_count",
                 )
             },
@@ -518,3 +524,139 @@ def _plot_real_bars(out: Path, summary_methods: dict) -> None:
     fig.tight_layout()
     fig.savefig(out / "fig_metrics.png", dpi=150)
     plt.close(fig)
+
+
+NONPERIODIC_KINDS = [
+    ("warped_weave", "弯曲畸变织纹"),
+    ("irregular_slub", "不规则竹节纹"),
+    ("aperiodic_felt", "无周期毛毡"),
+    ("weak_knit", "弱周期针织"),
+]
+
+
+def run_nonperiodic_cases(
+    out_dir: str | Path,
+    strength: float = 0.9,
+    size: int = 384,
+    seed: int = 101,
+) -> dict:
+    """Evaluate the updated hybrid path on non-periodic / weak-periodic fabrics."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    rows: list[dict] = []
+    fig_rows: list[tuple[str, dict[str, np.ndarray], float, np.ndarray]] = []
+
+    for kind, zh_label in NONPERIODIC_KINDS:
+        case = make_nonperiodic_case(kind, seed=seed, size=size)
+        panels: dict[str, np.ndarray] = {}
+        protection = np.zeros((size, size), dtype=np.float32)
+        for method, label in METHODS:
+            res = process_image(
+                case.composite,
+                ProcessParams(method=method, strength=strength),
+                analysis=(method == "full"),
+            )
+            metrics = synthetic_metrics(case, case.composite, res.rgb)
+            rows.append(
+                {
+                    "kind": kind,
+                    "label": zh_label,
+                    "method": method,
+                    "seed": seed,
+                    "size": size,
+                    **metrics,
+                    "clipping_pct": res.stats["clipping_pct"],
+                    "runtime_ms": res.stats["timing_ms"]["total"],
+                    "peak_count": res.stats["peak_count"],
+                    "mean_protection": float(res.protection.mean()),
+                }
+            )
+            panels[method] = res.rgb
+            if method == "full":
+                protection = res.protection
+        fig_rows.append((kind, panels, float(protection.mean()), protection))
+
+    _save_csv(out / "nonperiodic_metrics.csv", rows)
+
+    kinds_summary: dict[str, dict] = {}
+    for kind, zh_label in NONPERIODIC_KINDS:
+        krows = [r for r in rows if r["kind"] == kind]
+        methods_summary = {}
+        for method, label in METHODS:
+            mrows = [r for r in krows if r["method"] == method]
+            methods_summary[method] = {
+                "label": label,
+                "metrics": {
+                    k: _agg([float(r[k]) for r in mrows])
+                    for k in (
+                        "bg_suppression_db",
+                        "target_amp",
+                        "target_corr",
+                        "ssim_out",
+                        "clipping_pct",
+                        "runtime_ms",
+                        "peak_count",
+                        "mean_protection",
+                    )
+                },
+            }
+        kinds_summary[kind] = {"label": zh_label, "methods": methods_summary}
+
+    # Visualization: input, global baseline, local hybrid, hybrid + protection,
+    # protection weight map and ideal reference for each texture family.
+    fig, axes = plt.subplots(len(fig_rows), 6, figsize=(18.6, 3.25 * len(fig_rows)))
+    headers = [
+        "Input",
+        "Global notch (baseline)",
+        "Local hybrid",
+        "Hybrid + protection (full)",
+        "Protection P",
+        "Ideal clean",
+    ]
+    for r, (kind, panels, p_mean, protection) in enumerate(fig_rows):
+        case = make_nonperiodic_case(kind, seed=seed, size=size)
+        clean_rgb = np.repeat(case.clean[..., None], 3, axis=2)
+        seq = [
+            (case.composite, False),
+            (panels["baseline"], False),
+            (panels["local"], False),
+            (panels["full"], False),
+            (protection, True),
+            (clean_rgb, False),
+        ]
+        for c, ((img, is_map), header) in enumerate(zip(seq, headers)):
+            ax = axes[r, c]
+            if is_map:
+                ax.imshow(img, cmap="magma", vmin=0.0, vmax=max(0.05, float(np.max(img))))
+                ax.set_title(f"P mean={p_mean:.3f}", fontsize=10)
+            else:
+                ax.imshow(np.clip(img, 0.0, 1.0))
+                if r == 0:
+                    ax.set_title(header, fontsize=10)
+            if c == 0:
+                ax.text(
+                    -0.04,
+                    0.5,
+                    kind,
+                    transform=ax.transAxes,
+                    rotation=90,
+                    va="center",
+                    ha="right",
+                    fontsize=10,
+                )
+            ax.axis("off")
+    fig.suptitle(
+        f"Non-periodic / quasi-periodic fabric diagnostics (seed={seed}, size={size})",
+        y=0.996,
+    )
+    fig.tight_layout(rect=(0.015, 0.0, 1.0, 0.975))
+    fig.savefig(out / "fig_nonperiodic_cases.png", dpi=130)
+    plt.close(fig)
+
+    return {
+        "strength": strength,
+        "size": size,
+        "seed": seed,
+        "kinds": kinds_summary,
+        "figure": "results/synthetic/fig_nonperiodic_cases.png",
+    }
