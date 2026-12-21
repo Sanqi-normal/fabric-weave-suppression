@@ -770,7 +770,7 @@ def build() -> Path:
       <span class="pill">合成 <b>{n_cases}</b> 组 · 强度 <b>{ssv}</b></span>
       <span class="pill">非周期诊断 <b>4</b> 类</span>
       <span class="pill">真实样张 <b>{n_real}</b> 张</span>
-      <span class="pill">自动化测试 <b>8</b> 项</span>
+      <span class="pill">自动化测试 <b>11</b> 项</span>
       <span class="pill">不含完整数据集</span>
     </div>
     <div class="hero-grid">

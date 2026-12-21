@@ -80,7 +80,7 @@ python -m unittest discover -s tests -v
 
 - **预置案例 / 上传照片**：内置 10 张公开数据子集与 6 张已知背景/目标的合成诊断图。
 - **框选织物区域**：只在选区内估计底纹，避免不同光照或纹路方向混在一起。
-- **三种处理路径**：全局陷波基线、局部自适应、局部 + 多尺度细节保护。
+- **三种处理路径**：全局陷波基线、局部自适应、局部 + 多尺度细节保护。（FabricSight 3.0 工作台另提供“方向补偿”和“相邻重复性约束”两种方法，见文首说明。）
 - **同步缩放对照**：原图与结果共享缩放/平移；始终保留原图。
 - **可解释视图**：被抑制的底纹分量 `T`、局部置信度 `C`、保护权重 `P`、频谱前后对照、Haar 多尺度响应。
 - **结果导出**：结果 PNG、原图 + 结果 + 纹理分量 + 参数报告的 ZIP。
@@ -151,12 +151,18 @@ I_out = I_in − s · C · (1 − P) · T
 
 ```
 work1/
-├─ app.py                     # Flask 本地网页服务与 API
+├─ app.py                     # 原版 Flask 本地网页服务与 API
+├─ fabricsight.py             # FabricSight 3.0 本地工作台入口（仅回环地址）
+├─ matched_experiment.py      # 等抑制量配对消融实验
+├─ validate_weave.py          # 合成 / 真实背景验证脚本
 ├─ fabric/
 │  ├─ imageio.py              # 读写、裁剪、缩放
 │  ├─ haar.py                 # 无额外依赖的二维 Haar 分解
 │  ├─ spectrum.py             # 周期峰检测、高斯陷波、频带能量
 │  ├─ processing.py           # 全局/局部/保护完整流水线
+│  ├─ directional.py          # 方向补偿与相邻重复性约束
+│  ├─ variants.py             # 保护补偿的消融变体
+│  ├─ cases.json              # FabricSight 预置案例清单
 │  ├─ synthetic.py            # 合成织物 + 毛球/同频斑块生成
 │  ├─ metrics.py              # 合成与真实指标
 │  ├─ experiments.py          # 实验、图表、真实样张对比
@@ -169,17 +175,29 @@ work1/
 │  ├─ index.html
 │  ├─ css/app.css
 │  └─ js/app.js
+├─ ui/                        # FabricSight 3.0 前端页面
+│  ├─ index.html
+│  ├─ style.css
+│  └─ app.js
+├─ validation/                # 验证清单与参考结果 CSV
+│  ├─ manifest.csv
+│  ├─ test_real.csv
+│  └─ test_synthetic.csv
 ├─ data/                      # 运行时生成，不提交
 │  ├─ samples/                # 10 张公开子集 + index.json
 │  ├─ synthetic/              # 6 张合成诊断案例 + 清洁参考
+│  ├─ fabricsight/            # FabricSight 运行时生成的案例图
 │  ├─ uploads/                # 本地上传（运行时生成）
 │  └─ exports/                # 导出文件（运行时生成）
 ├─ results/                   # 运行时生成，不提交
 │  ├─ synthetic/              # 指标 CSV、汇总 JSON、图表
 │  ├─ real/                   # 真实样张结果与图表
+│  ├─ comparison/             # 验证脚本复跑输出
 │  └─ summary.json            # 网页“实验摘要”读取
 ├─ reports/experiment_report.html  # 单文件离线实验报告（提交）
-├─ tests/test_core.py
+├─ tests/
+│  ├─ test_core.py
+│  └─ test_fabricsight.py
 ├─ requirements.txt
 └─ README.md
 ```
