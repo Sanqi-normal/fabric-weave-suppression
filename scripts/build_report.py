@@ -293,12 +293,13 @@ pre{background:#1d231d;color:#e8e0cd;border-radius:10px;padding:13px 15px;overfl
   .cards,.cards.four{grid-template-columns:1fr 1fr}
   .figures,.kv{grid-template-columns:1fr 1fr}
   .method-grid,.pipeline{grid-template-columns:1fr 1fr}
+  .timeline{grid-template-columns:1fr 1fr}
   nav{display:none}
 }
 @media (max-width:640px){
   .wrap{padding:0 16px 44px}
   .topbar-in{padding:9px 16px}
-  .cards,.cards.four,.figures,.kv,.stat-grid,.method-grid,.pipeline,.param-list,.upgrade-grid{grid-template-columns:1fr}
+  .cards,.cards.four,.figures,.kv,.stat-grid,.method-grid,.pipeline,.param-list,.upgrade-grid,.timeline{grid-template-columns:1fr}
   h1{font-size:30px}
   h2{font-size:23px}
   .anchor-top{display:none}
