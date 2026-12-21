@@ -66,6 +66,23 @@ class PipelineTests(unittest.TestCase):
             self.assertIn("peak_count", res.stats)
             self.assertEqual(len(res.wavelet_levels), 4)
 
+    def test_directional_methods(self):
+        case = make_case(123, size=192)
+        base = ProcessParams(method="full", strength=0.9, win_size=96)
+        full = process_image(case.composite, base, analysis=False)
+        for method in ("direction", "repeat"):
+            res = process_image(
+                case.composite,
+                ProcessParams(method=method, strength=0.9, win_size=96, directional_beta=0.85),
+                analysis=True,
+            )
+            self.assertEqual(res.rgb.shape, case.composite.shape)
+            self.assertEqual(res.stats["method"], method)
+            self.assertAlmostEqual(res.stats["directional_beta"], 0.85, places=6)
+            self.assertIn("directional", res.stats["timing_ms"])
+            self.assertFalse(np.allclose(res.rgb, full.rgb))
+            self.assertTrue(np.all(res.rgb >= 0.0) and np.all(res.rgb <= 1.0))
+
     def test_local_confidence_range(self):
         case = make_case(321, size=192)
         res = process_image(

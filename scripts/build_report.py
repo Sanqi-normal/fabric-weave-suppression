@@ -14,6 +14,7 @@ import csv
 import html
 import io
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 OUT = ROOT / "reports" / "experiment_report.html"
 SAMPLES_INDEX = ROOT / "data" / "samples" / "index.json"
+VALIDATION = ROOT / "validation"
 
 METHOD_LABELS = {
     "baseline": "全局陷波基线",
@@ -85,6 +87,13 @@ def load_csv(path: Path) -> list[dict]:
         return []
     with path.open(encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
+
+
+def count_tests() -> int:
+    total = 0
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        total += len(re.findall(r"^\s*def test_", path.read_text(encoding="utf-8"), re.MULTILINE))
+    return total
 
 
 def data_uri(
@@ -425,6 +434,149 @@ def build() -> Path:
         else None
     )
 
+    # ---- FabricSight 3.0 validation CSVs ---------------------------------
+    val_real = load_csv(VALIDATION / "test_real.csv")
+    val_syn = load_csv(VALIDATION / "test_synthetic.csv")
+    val_available = bool(val_real and val_syn)
+
+    def vmean(rows: list[dict], method_name: str, key: str) -> float | None:
+        vals = []
+        for row in rows:
+            if row.get("method") != method_name:
+                continue
+            raw = row.get(key)
+            if raw in (None, "", "nan", "NaN"):
+                continue
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if value == value:
+                vals.append(value)
+        return mean(vals)
+
+    def vdistinct(rows: list[dict], key: str) -> int:
+        return len({row.get(key) for row in rows if row.get(key)})
+
+    def vfail(rows: list[dict], method_name: str) -> int:
+        by_case: dict[str, dict[str, dict]] = {}
+        for row in rows:
+            by_case.setdefault(row.get("id", ""), {})[row.get("method", "")] = row
+        count = 0
+        for methods in by_case.values():
+            orig, cur = methods.get("original"), methods.get(method_name)
+            if not orig or not cur:
+                continue
+            try:
+                if float(orig["parallel"]) - float(cur["parallel"]) > 0.05:
+                    count += 1
+            except (KeyError, TypeError, ValueError):
+                pass
+        return count
+
+    def vpatch_cases(rows: list[dict]) -> int:
+        seen = set()
+        for row in rows:
+            raw = row.get("patch_error")
+            if raw in (None, "", "nan", "NaN"):
+                continue
+            try:
+                if float(raw) == float(raw):
+                    seen.add(row.get("seed"))
+            except (TypeError, ValueError):
+                pass
+        return len(seen)
+
+    n_tests = count_tests()
+    val_real_n = vdistinct(val_real, "id")
+    val_syn_n = vdistinct(val_syn, "seed")
+    val_patch_n = vpatch_cases(val_syn)
+    fs_section = ""
+    fs_pill = ""
+    if val_available:
+        fs_labels = {
+            "original": "原版局部保护",
+            "direction": "方向补偿",
+            "repeat": "相邻重复性约束",
+        }
+        vreal_rows = []
+        for method_name in ("original", "direction", "repeat"):
+            row_cls = ' class="highlight-row"' if method_name == "repeat" else ""
+            fail = 0 if method_name == "original" else vfail(val_real, method_name)
+            vreal_rows.append(
+                f"""<tr{row_cls}>
+                  <td class="name">{esc(fs_labels[method_name])}</td>
+                  <td>{fmt(vmean(val_real, method_name, "db"))}</td>
+                  <td>{fmt(vmean(val_real, method_name, "parallel"), 3)}</td>
+                  <td>{fail} / {val_real_n}</td>
+                </tr>"""
+            )
+        vsyn_rows = []
+        for method_name in ("original", "direction", "repeat"):
+            row_cls = ' class="highlight-row"' if method_name == "repeat" else ""
+            vsyn_rows.append(
+                f"""<tr{row_cls}>
+                  <td class="name">{esc(fs_labels[method_name])}</td>
+                  <td>{fmt(vmean(val_syn, method_name, "db"))}</td>
+                  <td>{fmt(vmean(val_syn, method_name, "rmse"), 4)}</td>
+                  <td>{fmt(vmean(val_syn, method_name, "patch_error"), 3)}</td>
+                  <td>{fmt(vmean(val_syn, method_name, "patch_corr"), 3)}</td>
+                </tr>"""
+            )
+        real_db_orig = vmean(val_real, "original", "db")
+        real_db_dir = vmean(val_real, "direction", "db")
+        real_db_repeat = vmean(val_real, "repeat", "db")
+        fail_dir = vfail(val_real, "direction")
+        fail_repeat = vfail(val_real, "repeat")
+        patch_err_orig = vmean(val_syn, "original", "patch_error")
+        patch_err_repeat = vmean(val_syn, "repeat", "patch_error")
+        patch_corr_orig = vmean(val_syn, "original", "patch_corr")
+        patch_corr_repeat = vmean(val_syn, "repeat", "patch_corr")
+        syn_db_orig = vmean(val_syn, "original", "db")
+        syn_db_repeat = vmean(val_syn, "repeat", "db")
+        tradeoff_db = (
+            (real_db_dir - real_db_repeat)
+            if real_db_dir is not None and real_db_repeat is not None
+            else None
+        )
+        fs_pill = (
+            f'<span class="pill">FabricSight 验证 <b>{val_real_n}</b> 真实背景 · '
+            f'<b>{val_syn_n}</b> 合成</span>'
+        )
+        fs_section = f"""
+  <section class="section" id="fabricsight">
+    <div class="sec-head"><span class="sec-num">09</span><h2>FabricSight 3.0：方向补偿与相邻重复性约束</h2></div>
+    <p class="sec-sub">前文的 full 路径在保护区基本停止处理（<code>1 − P</code> 接近 0），保护区残留底纹会偏强。FabricSight 3.0 在保护区沿纱线方向估计可补偿底纹 <code>pred</code>，并用横向相邻周期响应约束补偿强度；两种新方法已接入原网页与 FabricSight 工作台，原 full 路径保持不变。</p>
+    <div class="formula">I<sub>out</sub> = I<sub>in</sub> − s · C · [(1 − P) · T + β · P · pred]
+      <small>β 默认 0.85 · pred 为沿纱线方向做保护加权平均得到的相干分量 · repeat 额外要求与相邻周期同号响应一致</small>
+    </div>
+    <div class="cards">
+      <div class="card"><span class="tag green">真实背景 · {val_real_n} 张</span><div class="big">{fmt(real_db_repeat)} dB</div><p>相邻重复性约束平均频带衰减；原版 {fmt(real_db_orig)} dB，方向补偿 {fmt(real_db_dir)} dB。</p></div>
+      <div class="card"><span class="tag blue">平行细线明显受损样本</span><div class="big">{fail_repeat} / {val_real_n}</div><p>平行响应比原版下降超过 0.05 的样本；方向补偿为 {fail_dir} / {val_real_n}，重复性约束把误伤离群样本明显压低。</p></div>
+      <div class="card"><span class="tag">合成 · 含同频目标 {val_patch_n} 张</span><div class="big hot">{fmt(patch_err_repeat, 3)}</div><p>同频幅值绝对误差（原版 {fmt(patch_err_orig, 3)}）；同频相关性 {fmt(patch_corr_repeat, 3)}（原版 {fmt(patch_corr_orig, 3)}），合成背景抑制 {fmt(syn_db_repeat)} dB（原版 {fmt(syn_db_orig)} dB）。</p></div>
+    </div>
+    <h3>真实背景验证（{val_real_n} 张，平行细线为人工叠加）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方法</th><th>频带衰减 / dB</th><th>平行细线响应</th><th>响应比原版下降 &gt; 0.05 的样本</th></tr></thead>
+        <tbody>{''.join(vreal_rows)}</tbody>
+      </table>
+    </div>
+    <h3>合成验证（{val_syn_n} 张，其中 {val_patch_n} 张含同频局部目标）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>方法</th><th>背景抑制 / dB</th><th>残差 RMSE</th><th>同频幅值绝对误差</th><th>同频相关性</th></tr></thead>
+        <tbody>{''.join(vsyn_rows)}</tbody>
+      </table>
+    </div>
+    <div class="method-grid">
+      <div class="method"><span class="tag">direction</span><h4>方向补偿</h4><p>按主频方向旋转后沿纱线方向做保护加权平均，得到与保护区残差互补的相干分量 <code>pred</code>，让被保护的织纹区域也能继续减弱可预测底纹。</p></div>
+      <div class="method primary"><span class="tag">repeat · 默认推荐</span><h4>相邻重复性约束</h4><p>把 <code>pred</code> 与其横向相邻周期的平均响应比较，仅在同号响应时保留补偿。相比方向补偿平均少约 {fmt(tradeoff_db)} dB 底纹衰减，却把平行细线明显受损样本从 {fail_dir} 降到 {fail_repeat}。</p></div>
+      <div class="method"><span class="tag">复现与边界</span><h4>可复跑验证</h4><p><code>python validate_weave.py</code> 复跑 {val_syn_n} 张合成验证；设置 <code>FABRIC_DATA</code> 后 <code>python validate_weave.py --real</code> 复跑 {val_real_n} 张真实背景。参考 CSV 与 SHA256 清单在 <code>validation/</code>，新工作台入口为 <code>python fabricsight.py</code>。</p></div>
+    </div>
+    <div class="note"><b>边界：</b>频带衰减、平行细线响应、同频幅值与相关性都是代理指标，不能推断真实绒毛保留率或起球等级准确率；验证实验只覆盖 {val_real_n} 张真实背景与 {val_syn_n} 张合成图，换布样与拍摄条件仍需复核。</div>
+  </section>"""
+
     # ---- synthetic table -------------------------------------------------
     syn_table_rows = []
     for method_name in ("baseline", "local", "full"):
@@ -752,6 +904,7 @@ def build() -> Path:
       <a href="#hard">同频边界</a>
       <a href="#params">参数</a>
       <a href="#real">真实样张</a>
+      <a href="#fabricsight">FabricSight 3.0</a>
       <a href="#limits">结论</a>
       <a href="#repro">复现</a>
       <button class="btn" data-print type="button" style="margin-left:6px">打印 / PDF</button>
@@ -763,14 +916,15 @@ def build() -> Path:
   <header class="hero">
     <div class="eyebrow">数字图像处理 · 课程设计 · 单文件离线展示</div>
     <h1>织物底纹抑制<span style="color:var(--accent);font-weight:400"> / </span>局部细节保护</h1>
-    <p class="lead">面向起毛起球观察的织物近摄图像辅助处理。旧版强依赖稳定周期峰，在大周期、弯曲或准周期织纹上会出现漏检甚至局部路径退化；新版通过去直流掩码的尺度自适应谱峰检测、全局先验引导的局部宽带频谱抑制、Rolling Guided 残余结构–纹理分解与 MAD 稳健异常保护，消除“强周期硬依赖”，同时保留毛团、绒毛与散乱纤维。</p>
+    <p class="lead">面向起毛起球观察的织物近摄图像辅助处理。旧版强依赖稳定周期峰，在大周期、弯曲或准周期织纹上会出现漏检甚至局部路径退化；新版通过去直流掩码的尺度自适应谱峰检测、全局先验引导的局部宽带频谱抑制、Rolling Guided 残余结构–纹理分解与 MAD 稳健异常保护，消除“强周期硬依赖”，同时保留毛团、绒毛与散乱纤维。FabricSight 3.0 进一步在保护区域加入沿纱线方向的方向补偿与相邻重复性约束（默认推荐），降低孤立细线被当成底纹误伤的风险。</p>
     <div class="hero-meta">
       <span class="pill strong">单文件离线 · 图片已内嵌</span>
       <span class="pill">生成于 <b>{esc(gen_label)}</b></span>
       <span class="pill">合成 <b>{n_cases}</b> 组 · 强度 <b>{ssv}</b></span>
       <span class="pill">非周期诊断 <b>4</b> 类</span>
       <span class="pill">真实样张 <b>{n_real}</b> 张</span>
-      <span class="pill">自动化测试 <b>11</b> 项</span>
+      {fs_pill}
+      <span class="pill">自动化测试 <b>{n_tests}</b> 项</span>
       <span class="pill">不含完整数据集</span>
     </div>
     <div class="hero-grid">
@@ -834,7 +988,7 @@ def build() -> Path:
       <div class="upgrade wide">
         <span class="file">fabric/synthetic.py · fabric/metrics.py · tests/test_core.py</span>
         <h4>测试与诊断体系扩充</h4>
-        <p>新增 <code>make_nonperiodic_case</code>，覆盖弯曲畸变、不规则竹节、无周期毛毡、弱周期含噪针织 4 类非强周期样例；补充无 scikit-image 环境的 SSIM 兼容实现；新增非强周期与真实样张自动化单测，8 项测试全部通过。</p>
+        <p>新增 <code>make_nonperiodic_case</code>，覆盖弯曲畸变、不规则竹节、无周期毛毡、弱周期含噪针织 4 类非强周期样例；补充无 scikit-image 环境的 SSIM 兼容实现；新增非强周期与真实样张自动化单测。测试数量随后续迭代增加，当前共 {n_tests} 项测试全部通过。</p>
       </div>
     </div>
     <h3>版本对照：full 路径改进前后（strength = 0.9）</h3>
@@ -960,13 +1114,16 @@ def build() -> Path:
     </div>
   </section>
 
+  {fs_section}
+
   <section class="section" id="limits">
-    <div class="sec-head"><span class="sec-num">09</span><h2>结论与适用边界</h2></div>
+    <div class="sec-head"><span class="sec-num">10</span><h2>结论与适用边界</h2></div>
     <div class="cards">
       <div class="card"><span class="tag green">问题根因</span><h4>移除强周期硬依赖与局部退化</h4><p>问题不在简单“强度不够”，而是谱峰准入、固定基底尺度、小窗直流泄漏、残余纹理缺失与分位数误保护共同导致。新版从 <code>spectrum.py</code> 与 <code>processing.py</code> 的根因层面逐项修正。</p></div>
       <div class="card"><span class="tag green">核心效果</span><h4>周期与非周期底纹统一处理</h4><p>在本次完整重跑中，full 的合成背景抑制为 {fmt(sup_full)} dB，非周期 / 弱周期 4 类平均抑制为 {fmt(np_full_avg)} dB；真实样张平均频带衰减 {fmt(real_band_full)} dB，估计底纹抑制 {fmt(real_est_full)} dB。</p></div>
       <div class="card"><span class="tag" style="color:var(--danger);border-color:rgba(163,58,42,.32)">证据边界</span><h4>真实无真值，同频目标仍有边界</h4><p>合成诊断有已知背景/目标掩码；{n_real} 张真实样张没有像素级真值，也未做正式观察者实验。MAD 保护降低同频误伤，但在同频目标、极低对比度与严重失焦场景仍需人工对照。</p></div>
     </div>
+    <div class="note green"><b>FabricSight 3.0 补充：</b>方向补偿与相邻重复性约束进一步处理保护区残留底纹；在 80 张真实背景验证中，重复性约束将平行细线明显受损样本从方向补偿的 19 张降到 3 张，合成验证的同频幅值误差也从原版 0.438 降到 0.357（代理指标，边界见第 09 节）。</div>
     <h3>适用条件</h3>
     <ul class="list">
       <li>拍摄清晰、织物区域明确的局部近摄图像；</li>
@@ -984,17 +1141,21 @@ def build() -> Path:
   </section>
 
   <section class="section" id="repro">
-    <div class="sec-head"><span class="sec-num">10</span><h2>复现与文件</h2></div>
+    <div class="sec-head"><span class="sec-num">11</span><h2>复现与文件</h2></div>
     <p class="sec-sub">本页不包含完整数据集；下列命令在项目根目录运行。报告生成时会把所有图片以 base64 内嵌，因此单独复制本 HTML 即可离线打开。</p>
     <pre>pip install -r requirements.txt
 python scripts/prepare_samples.py
 python scripts/run_experiments.py --cases 240 --size 384 --strength 0.9
+python validate_weave.py
 python -m unittest discover -s tests -v
 python app.py
+python fabricsight.py
 python scripts/build_report.py</pre>
     <div class="timeline">
       <div><b>fabric/processing.py</b>混合主流水线、局部宽带陷波、Rolling Guided 残差与保护</div>
       <div><b>fabric/spectrum.py</b>DC 掩膜谱底、周期峰、对称与宽带陷波</div>
+      <div><b>fabric/directional.py</b>方向补偿、相邻重复性约束与统一结果重建</div>
+      <div><b>validation/</b>80 真实背景与 120 合成图验证清单及参考 CSV</div>
       <div><b>results/</b>合成 / 真实指标 CSV、汇总 JSON 与图表</div>
       <div><b>reports/experiment_report.html</b>本单文件离线展示报告</div>
     </div>

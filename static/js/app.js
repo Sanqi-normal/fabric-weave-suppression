@@ -20,9 +20,9 @@
     crop: null,
     pendingCrop: null,
     useCrop: false,
-    method: "full",
+    method: "repeat",
     strength: 0.90,
-    params: { maxPeaks: 10, notchSigma: 3.2, winSize: 192, protectionGain: 1 },
+    params: { maxPeaks: 10, notchSigma: 3.2, winSize: 192, protectionGain: 1, beta: 0.85 },
     view: { scale: 1, tx: 0, ty: 0 },
     drag: null,
     requestKey: 0,
@@ -49,6 +49,7 @@
     notchSigma: $("#notchSigma"),
     winSize: $("#winSize"),
     protectionGain: $("#protectionGain"),
+    beta: $("#beta"),
     btnRun: $("#btnRun"),
     btnRunRail: $("#btnRunRail"),
     railSummary: $("#railSummary"),
@@ -87,7 +88,13 @@
     btnExportQuick: $("#btnExportQuick"),
   };
 
-  const METHOD_ECHO = { full: "局部 + 保护", local: "局部自适应", baseline: "全局陷波" };
+  const METHOD_ECHO = {
+    repeat: "相邻重复性约束",
+    direction: "方向补偿",
+    full: "局部 + 保护",
+    local: "局部自适应",
+    baseline: "全局陷波",
+  };
 
   // ---------------------------------------------------------------------
   // small helpers
@@ -277,6 +284,7 @@
       notch_sigma: state.params.notchSigma,
       win_size: state.params.winSize,
       protection_gain: state.params.protectionGain,
+      beta: state.params.beta,
     };
   }
 
@@ -882,17 +890,21 @@
     state.params.maxPeaks = clamp(parseInt(els.maxPeaks.value, 10) || 10, 2, 24);
     state.params.notchSigma = clamp(parseFloat(els.notchSigma.value) || 3.2, 1, 8);
     state.params.winSize = clamp(parseInt(els.winSize.value, 10) || 192, 64, 512);
-    state.params.protectionGain = clamp(parseFloat(els.protectionGain.value) || 1, 0, 2);
+    const gainRaw = parseFloat(els.protectionGain.value);
+    state.params.protectionGain = clamp(Number.isFinite(gainRaw) ? gainRaw : 1, 0, 2);
+    const betaRaw = parseFloat(els.beta.value);
+    state.params.beta = clamp(Number.isFinite(betaRaw) ? betaRaw : 0.85, 0, 1);
   }
 
   function resetDefaults() {
-    state.method = "full";
+    state.method = "repeat";
     state.strength = 0.90;
-    state.params = { maxPeaks: 10, notchSigma: 3.2, winSize: 192, protectionGain: 1 };
+    state.params = { maxPeaks: 10, notchSigma: 3.2, winSize: 192, protectionGain: 1, beta: 0.85 };
     els.maxPeaks.value = "10";
     els.notchSigma.value = "3.2";
     els.winSize.value = "192";
     els.protectionGain.value = "1";
+    els.beta.value = "0.85";
     updateStrengthUI();
     updateMethodUI();
     if (state.source) runProcess();
@@ -972,7 +984,7 @@
     els.strength.addEventListener("change", rerunDebounced);
 
     // advanced
-    [els.maxPeaks, els.notchSigma, els.winSize, els.protectionGain].forEach((input) => {
+    [els.maxPeaks, els.notchSigma, els.winSize, els.protectionGain, els.beta].forEach((input) => {
       input.addEventListener("change", () => {
         readAdvanced();
         toast("参数已更新，点击「开始处理」应用");

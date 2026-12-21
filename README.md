@@ -19,6 +19,7 @@ python fabricsight.py
 - `python matched_experiment.py` 用已知合成背景对齐局部无保护和原版保护的抑制量，仅用于消融分析。
 - `python validate_weave.py` 验证 120 张合成图。配置公开数据路径后，运行 `python validate_weave.py --real` 验证 80 张真实背景。输入清单及参考 CSV 在 [validation](validation/)，复跑结果写入 `results/comparison/`。
 - `python -m unittest discover -s tests -v` 运行算法与接口测试。
+- 离线实验报告 [reports/experiment_report.html](reports/experiment_report.html) 已包含 FabricSight 3.0 小节，汇总上述真实背景与合成验证结果；`python scripts/build_report.py` 可重新生成。
 
 | 方法 | 真实背景频带衰减 dB | 平行细线响应 | 同频幅值绝对误差 | 同频相关性 |
 |---|---:|---:|---:|---:|
@@ -80,7 +81,7 @@ python -m unittest discover -s tests -v
 
 - **预置案例 / 上传照片**：内置 10 张公开数据子集与 6 张已知背景/目标的合成诊断图。
 - **框选织物区域**：只在选区内估计底纹，避免不同光照或纹路方向混在一起。
-- **三种处理路径**：全局陷波基线、局部自适应、局部 + 多尺度细节保护。（FabricSight 3.0 工作台另提供“方向补偿”和“相邻重复性约束”两种方法，见文首说明。）
+- **三种处理路径**：全局陷波基线、局部自适应、局部 + 多尺度细节保护；原网页与 FabricSight 3.0 工作台现均支持新增的“方向补偿”和“相邻重复性约束”两种方法（原网页默认选中相邻重复性约束，可在高级参数调整补偿系数 β）。
 - **同步缩放对照**：原图与结果共享缩放/平移；始终保留原图。
 - **可解释视图**：被抑制的底纹分量 `T`、局部置信度 `C`、保护权重 `P`、频谱前后对照、Haar 多尺度响应。
 - **结果导出**：结果 PNG、原图 + 结果 + 纹理分量 + 参数报告的 ZIP。
@@ -151,7 +152,7 @@ I_out = I_in − s · C · (1 − P) · T
 
 ```
 work1/
-├─ app.py                     # 原版 Flask 本地网页服务与 API
+├─ app.py                     # Flask 本地网页服务与 API（含新方法）
 ├─ fabricsight.py             # FabricSight 3.0 本地工作台入口（仅回环地址）
 ├─ matched_experiment.py      # 等抑制量配对消融实验
 ├─ validate_weave.py          # 合成 / 真实背景验证脚本
@@ -197,7 +198,8 @@ work1/
 ├─ reports/experiment_report.html  # 单文件离线实验报告（提交）
 ├─ tests/
 │  ├─ test_core.py
-│  └─ test_fabricsight.py
+│  ├─ test_fabricsight.py
+│  └─ test_web.py
 ├─ requirements.txt
 └─ README.md
 ```

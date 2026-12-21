@@ -79,14 +79,24 @@
             <span class="step">03</span>
             <h2>处理设置</h2>
           </div>
-          <span class="mini-note" id="methodEcho">局部 + 保护</span>
+          <span class="mini-note" id="methodEcho">相邻重复性约束</span>
         </div>
 
         <div class="method-list" id="methodList">
-          <label class="method-card active" data-method="full">
-            <input type="radio" name="method" value="full" checked />
-            <span class="method-title">局部 + 细节保护 <em>推荐</em></span>
-            <span class="method-desc">重叠窗口估计 + 多尺度保护，优先减少误伤。</span>
+          <label class="method-card active" data-method="repeat">
+            <input type="radio" name="method" value="repeat" checked />
+            <span class="method-title">相邻重复性约束 <em>最新 · 推荐</em></span>
+            <span class="method-desc">在细节保护上加入方向补偿，并用相邻周期响应约束，降低误伤细线。</span>
+          </label>
+          <label class="method-card" data-method="direction">
+            <input type="radio" name="method" value="direction" />
+            <span class="method-title">方向补偿</span>
+            <span class="method-desc">沿纱线方向估计保护区残留底纹，补偿更积极。</span>
+          </label>
+          <label class="method-card" data-method="full">
+            <input type="radio" name="method" value="full" />
+            <span class="method-title">局部 + 细节保护</span>
+            <span class="method-desc">重叠窗口估计 + 多尺度保护，原保护路径。</span>
           </label>
           <label class="method-card" data-method="local">
             <input type="radio" name="method" value="local" />
@@ -110,7 +120,7 @@
         </div>
 
         <details class="advanced" id="advanced">
-          <summary>高级参数 <span class="mini-note">周期峰 / 陷波宽度 / 窗口</span></summary>
+          <summary>高级参数 <span class="mini-note">周期峰 / 陷波宽度 / 窗口 / 补偿系数</span></summary>
           <div class="field-grid">
             <label>最大周期峰
               <input type="number" id="maxPeaks" min="2" max="24" step="1" value="10" />
@@ -124,8 +134,11 @@
             <label>保护权重增益
               <input type="number" id="protectionGain" min="0" max="2" step="0.05" value="1" />
             </label>
+            <label>方向补偿系数 β
+              <input type="number" id="beta" min="0" max="1" step="0.05" value="0.85" />
+            </label>
           </div>
-          <p class="hint">窗口过小难以覆盖完整周期；过大容易混合不同结构。默认值在 500 px 样张上校准。</p>
+          <p class="hint">窗口过小难以覆盖完整周期；过大容易混合不同结构。β 仅用于方向补偿 / 相邻重复性约束，默认 0.85。</p>
         </details>
 
         <div class="button-row run-row">
@@ -152,7 +165,7 @@
       <div class="rail-run">
         <div class="rail-run-text">
           <span class="mini-note">当前</span>
-          <strong id="railSummary">局部 + 保护 · s 0.90</strong>
+          <strong id="railSummary">相邻重复性约束 · s 0.90</strong>
         </div>
         <button class="primary" id="btnRunRail">开始处理</button>
       </div>
@@ -307,7 +320,7 @@
       </div>
       <button class="icon-btn" id="dialogClose" aria-label="关闭">×</button>
     </div>
-    <div class="formula">I<sub>out</sub> = I<sub>in</sub> − s · C · (1 − P) · T</div>
+    <div class="formula">I<sub>out</sub> = I<sub>in</sub> − s · C · [(1 − P) · T + β · P · pred]</div>
     <div class="dialog-grid">
       <div>
         <h3>符号</h3>
@@ -316,6 +329,7 @@
           <li><b>C</b> 局部周期性置信度：窗口内周期峰是否清晰。</li>
           <li><b>P</b> 细节保护权重：紧凑结构、残余细节与同频局部目标。</li>
           <li><b>T</b> 从亮度通道估计的周期底纹分量。</li>
+          <li><b>pred</b> 沿纱线方向估计的保护区底纹分量，β 为补偿系数（默认 0.85）。</li>
         </ul>
       </div>
       <div>
@@ -323,7 +337,8 @@
         <ol class="plain-list">
           <li>LAB 亮度通道 → 周期峰估计。</li>
           <li>全局陷波基线 / 重叠窗口局部自适应。</li>
-          <li>Haar 多尺度与频带幅度显著性构造保护权重。</li>
+          <li>Haar 多尺度、MAD 异常与频带幅度显著性构造保护权重。</li>
+          <li>方向补偿 / 相邻重复性约束：在保护区域沿纱线方向补偿残留底纹。</li>
           <li>按公式重建，检查越界、光晕与接缝。</li>
         </ol>
       </div>

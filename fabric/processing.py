@@ -10,12 +10,14 @@ where
     P : local defect / detail-protection weight (0..1)
     T : estimated background texture component (periodic + non-periodic)
 
-Three operating points are exposed for ablation:
-    baseline : global spectral notch filter, C = 1, P = 0
-    local    : global-guided local broadband spectral notch + adaptive
-               structure-texture (Rolling Guided Filter) residual suppression,
-               local C, P = 0
-    full     : local + compact anomaly & same-frequency detail protection P
+Five operating points are exposed for ablation:
+    baseline  : global spectral notch filter, C = 1, P = 0
+    local     : global-guided local broadband spectral notch + adaptive
+                structure-texture (Rolling Guided Filter) residual suppression,
+                local C, P = 0
+    full      : local + compact anomaly & same-frequency detail protection P
+    direction : full + directional yarn-coherent compensation inside protected regions
+    repeat    : direction + adjacent-period response constraint on the compensation
 
 Real fabric texture spans a continuum from strongly periodic weaves to curved,
 broadband, irregular, or completely non-periodic textures (e.g. linen, slub,
@@ -48,7 +50,7 @@ from .spectrum import (
 
 @dataclass
 class ProcessParams:
-    method: str = "full"  # baseline | local | full
+    method: str = "full"  # baseline | local | full | direction | repeat
     strength: float = 0.9
     max_peaks: int = 10
     notch_sigma: float = 3.6
@@ -62,6 +64,7 @@ class ProcessParams:
     baseline_harmonics: int = 2
     pad_frac: float = 0.12
     nonperiodic_suppression: bool = True
+    directional_beta: float = 0.85  # direction/repeat compensation weight in protected regions
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -479,7 +482,10 @@ def process_image(
     )
     t_peaks = time.perf_counter() - t0
 
-    method = params.method if params.method in {"baseline", "local", "full"} else "full"
+    requested_method = params.method if params.method in {
+        "baseline", "local", "full", "direction", "repeat"
+    } else "full"
+    method = requested_method if requested_method in {"baseline", "local", "full"} else "full"
     local_stats = {"tiles": 0, "tiles_with_peaks": 0, "mean_local_peaks": 0.0}
     bg_rms = 0.0
     nonperiodic_weight = 0.0
@@ -595,7 +601,7 @@ def process_image(
     spec_before = spectrum_magnitude(lum)
     spec_after = spectrum_magnitude(out_lum) if analysis else spec_before
 
-    return ProcessResult(
+    result = ProcessResult(
         rgb=rgb_out,
         original=rgb,
         texture=texture,
@@ -608,3 +614,14 @@ def process_image(
         peaks=global_peaks,
         stats=stats,
     )
+    if requested_method in {"direction", "repeat"}:
+        from .directional import apply_directional
+
+        result = apply_directional(
+            rgb,
+            result,
+            requested_method,
+            beta=params.directional_beta,
+            notch_sigma=params.notch_sigma,
+        )
+    return result
