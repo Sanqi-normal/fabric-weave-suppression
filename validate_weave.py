@@ -8,7 +8,7 @@ from fabric.directional import coherent, render
 from fabric.variants import candidates
 from fabric.synthetic import make_case
 from fabric.spectrum import band_energy
-from fabric.metrics import synthetic_metrics
+from fabric.metrics import synthetic_metrics, luminance
 
 cv2.setNumThreads(1)
 root=Path(__file__).resolve().parent
