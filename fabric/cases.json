@@ -1,0 +1,231 @@
+[
+  {
+    "id": "clean_cotton_g1_000",
+    "file": "clean_cotton_g1_000.png",
+    "title": "棉混纺 · 等级 1",
+    "group": "Clean Cotton Blend",
+    "grade": 1,
+    "note": "组织结构细密、方向性较弱，用作弱周期对照。",
+    "source": "Clean Cotton Blend.zip :: Clean Cotton Blend/1/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Clean Cotton Blend/1/0.png"
+  },
+  {
+    "id": "clean_cotton_g3_247",
+    "file": "clean_cotton_g3_247.png",
+    "title": "棉混纺 · 等级 3",
+    "group": "Clean Cotton Blend",
+    "grade": 3,
+    "note": "斜纹方向清晰，适合观察陷波抑制后的底纹残留。",
+    "source": "Clean Cotton Blend.zip :: Clean Cotton Blend/3/247.png",
+    "width": 500,
+    "height": 500,
+    "member": "Clean Cotton Blend/3/247.png"
+  },
+  {
+    "id": "clean_cotton_g5_000",
+    "file": "clean_cotton_g5_000.png",
+    "title": "棉混纺 · 等级 5",
+    "group": "Clean Cotton Blend",
+    "grade": 5,
+    "note": "纹理与散乱纤维并存，用于检查细节保护。",
+    "source": "Clean Cotton Blend.zip :: Clean Cotton Blend/5/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Clean Cotton Blend/5/0.png"
+  },
+  {
+    "id": "clean_wool_g1_000",
+    "file": "clean_wool_g1_000.png",
+    "title": "羊毛织物 · 等级 1",
+    "group": "Clean Wool Fabric",
+    "grade": 1,
+    "note": "毛绒感强，局部结构不规则，检验保护权重。",
+    "source": "Clean Wool Fabric.zip :: Clean Wool Fabric/1/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Clean Wool Fabric/1/0.png"
+  },
+  {
+    "id": "clean_wool_g3_131",
+    "file": "clean_wool_g3_131.png",
+    "title": "羊毛织物 · 等级 3",
+    "group": "Clean Wool Fabric",
+    "grade": 3,
+    "note": "纱线交织清楚，含细小毛羽。",
+    "source": "Clean Wool Fabric.zip :: Clean Wool Fabric/3/131.png",
+    "width": 500,
+    "height": 500,
+    "member": "Clean Wool Fabric/3/131.png"
+  },
+  {
+    "id": "noise_cotton_g1_000",
+    "file": "noise_cotton_g1_000.png",
+    "title": "棉混纺（Noise 组）· 等级 1",
+    "group": "Noise Cotton Blend",
+    "grade": 1,
+    "note": "含较多散乱纤维，底纹与纤维细节重叠。",
+    "source": "Noise Cotton Blend.zip :: Noise Cotton Blend/1/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Noise Cotton Blend/1/0.png"
+  },
+  {
+    "id": "noise_cotton_g4_124",
+    "file": "noise_cotton_g4_124.png",
+    "title": "棉混纺（Noise 组）· 等级 4",
+    "group": "Noise Cotton Blend",
+    "grade": 4,
+    "note": "粗支纱与长纤维明显，用于观察误伤风险。",
+    "source": "Noise Cotton Blend.zip :: Noise Cotton Blend/4/124.png",
+    "width": 500,
+    "height": 500,
+    "member": "Noise Cotton Blend/4/124.png"
+  },
+  {
+    "id": "noise_cotton_g5_000",
+    "file": "noise_cotton_g5_000.png",
+    "title": "棉混纺（Noise 组）· 等级 5",
+    "group": "Noise Cotton Blend",
+    "grade": 5,
+    "note": "局部毛团与底纹共存，适合演示保护权重。",
+    "source": "Noise Cotton Blend.zip :: Noise Cotton Blend/5/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Noise Cotton Blend/5/0.png"
+  },
+  {
+    "id": "noise_wool_g4_118",
+    "file": "noise_wool_g4_118.png",
+    "title": "羊毛织物（Noise 组）· 等级 4",
+    "group": "Noise Wool Fabric",
+    "grade": 4,
+    "note": "深色区域含明显毛团和长纤维。",
+    "source": "Noise Wool Fabric.zip :: Noise Wool Fabric/4/118.png",
+    "width": 500,
+    "height": 500,
+    "member": "Noise Wool Fabric/4/118.png"
+  },
+  {
+    "id": "noise_wool_g5_000",
+    "file": "noise_wool_g5_000.png",
+    "title": "羊毛织物（Noise 组）· 等级 5",
+    "group": "Noise Wool Fabric",
+    "grade": 5,
+    "note": "高密度毛绒，用于难度较高的对照。",
+    "source": "Noise Wool Fabric.zip :: Noise Wool Fabric/5/0.png",
+    "width": 500,
+    "height": 500,
+    "member": "Noise Wool Fabric/5/0.png"
+  },
+  {
+    "id": "regular",
+    "file": "regular.png",
+    "title": "规则斜纹",
+    "kind": "真实",
+    "alt": "input",
+    "method": "baseline",
+    "tip": "沿斜向观察重复的纱线。拖动分界线，看全局陷波能消除哪些规则纹理。",
+    "focus": [
+      0.5,
+      0.5
+    ],
+    "view": "split",
+    "source": "棉混纺 · 3 级",
+    "member": "Clean Cotton Blend/3/247.png"
+  },
+  {
+    "id": "felt",
+    "file": "felt.png",
+    "title": "非周期毛毡",
+    "kind": "合成",
+    "alt": "baseline",
+    "method": "local",
+    "tip": "毛毡没有清晰的重复周期。对比两侧颗粒感，观察局部方法对散乱纹理的处理。",
+    "focus": [
+      0.5,
+      0.5
+    ],
+    "view": "split",
+    "source": "毛毡 · 种子 101"
+  },
+  {
+    "id": "same",
+    "file": "same.png",
+    "title": "同频目标",
+    "kind": "合成",
+    "alt": "local",
+    "method": "full",
+    "tip": "目标条纹与底纹频率接近。看框内的局部条纹在开启细节保护后是否更清楚。",
+    "focus": [
+      0.29061068755585345,
+      0.8779008880697051
+    ],
+    "view": "lens",
+    "source": "种子 5016"
+  },
+  {
+    "id": "grid",
+    "file": "grid.png",
+    "title": "保护区残留",
+    "kind": "合成",
+    "alt": "full",
+    "method": "direction",
+    "tip": "目标是横条纹。留意叠在上面的纵向网格，观察方向补偿能否减弱交叉底纹。",
+    "focus": [
+      0.41,
+      0.25
+    ],
+    "view": "lens",
+    "source": "种子 5125"
+  },
+  {
+    "id": "fiber",
+    "file": "fiber.png",
+    "title": "平行细线",
+    "kind": "混合",
+    "alt": "direction",
+    "method": "repeat",
+    "tip": "中央暗线为人工添加，与纱线平行。对比两侧线条的连续性，不能据此推算真实绒毛保留率。",
+    "focus": [
+      0.5,
+      0.5
+    ],
+    "view": "lens",
+    "source": "棉混纺 #001 + 人工暗线",
+    "member": "Clean Cotton Blend/1/148.png"
+  },
+  {
+    "id": "cotton",
+    "file": "cotton.png",
+    "title": "复杂棉混纺",
+    "kind": "真实",
+    "alt": "full",
+    "method": "direction",
+    "tip": "观察高亮纱线附近的重复斜纹。频带能量下降不代表每根绒毛都得到了保留。",
+    "focus": [
+      0.358,
+      0.486
+    ],
+    "view": "lens",
+    "source": "棉混纺 #117 · 2 级",
+    "member": "Noise Cotton Blend/2/110.png"
+  },
+  {
+    "id": "limit",
+    "file": "limit.png",
+    "title": "羊毛误伤风险",
+    "kind": "真实",
+    "alt": "full",
+    "method": "direction",
+    "tip": "该样本加方向补偿后，频带抑制量反而下降约 0.13 dB。观察交叠长纤维，留意误伤风险。",
+    "focus": [
+      0.466,
+      0.642
+    ],
+    "view": "lens",
+    "source": "羊毛 #076 · 3 级",
+    "member": "Clean Wool Fabric/3/263.png"
+  }
+]

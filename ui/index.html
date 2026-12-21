@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>织见 FabricSight · 织物观察工作台</title><link rel="stylesheet" href="/ui/style.css">
+<body><header><div class="wrap bar">
+<svg class="logo" viewBox="0 0 44 44" fill="none" stroke-width="4"><path stroke="#efc88e" d="M3 19 19 3M3 29 29 3M8 34 34 8M15 41 41 15M25 41 41 25"/><path stroke="#faf9ee" d="M3 25 19 41M3 15 29 41M9 9 35 35M15 3 41 29M25 3 41 19"/></svg>
+<b class="brand">织见</b><span class="eng">FabricSight</span>
+<span class="subtitle">织物观察工作台</span><nav><button id="simple">普通模式</button><button id="pro" class="on">专业模式</button></nav><span class="status"><i></i>本地运行</span><button id="help" title="操作指南" aria-label="操作指南" data-icon="help"></button>
+
+<button id="history">处理历史</button><div class="actions"><button id="reset" data-icon="reset">恢复默认</button><button id="save" class="primary" data-icon="save">导出结果</button></div></div>
+</header><main class="wrap"><div class="layout">
+<section class="library"><div class="libnav"><button id="samples">样本库 <span id="count">10</span></button><button id="cases">典型案例 <span>7</span></button></div>
+<button id="upload" data-icon="upload">上传织物图片</button><input type="file" hidden id="file" accept="image/png,image/jpeg,image/webp">
+<div id="filters"><button class="sel">全部</button><button>棉混纺</button><button>羊毛</button></div><div id="list"></div><div id="examples" hidden></div></section>
+<section class="viewer">
+<div class="viewtop"><div id="tabs"><button class="active" data-mode="split" data-icon="split">滑动对比</button><button data-mode="pair" data-icon="pair">并排对比</button><button data-mode="lens" data-icon="lens">局部观察</button><button data-mode="layers" data-icon="stack">底纹分离</button><button data-mode="maps" data-icon="layers">过程图</button></div>
+<button id="expand" data-icon="expand" aria-label="全屏" title="全屏"></button></div>
+<div id="note" hidden><div><b id="caseName"></b><small id="caseSource"></small></div><p id="tip"></p><button id="restore">复位</button></div><div class="stage" id="stage"><canvas id="canvas"></canvas><span id="leftTag">输入原图</span><span id="rightTag">处理结果</span><div id="line" role="slider" aria-label="对比分界线" tabindex="0" aria-valuemin="0" aria-valuemax="100"><b data-icon="compare"></b></div><div id="busy" role="status">正在分析…</div></div>
+<div class="tools"><select id="compare" aria-label="对比内容"><option id="alt" value="reference" hidden>案例对照</option><option selected value="input">原图与处理结果</option><option value="original">原版与当前算法</option></select>
+<select hidden id="maps" aria-label="过程图类型"><option value="protection">细节保护权重</option><option value="removed">移除的底纹 ×2</option><option value="spectrum">输入频谱</option><option value="filtered">输出频谱</option><option value="confidence">底纹置信度</option><option id="refdiff" hidden value="refdiff">与案例对照差异 ×6</option><option value="difference">与原版差异 ×6</option></select>
+<div id="lensControls" hidden><select id="mag" aria-label="放大倍率"><option>2</option><option selected>4</option><option>8</option></select> × <button id="pin">锁定</button></div>
+<div id="roiControls" hidden><button id="apply">分析选区</button><button id="cancel">取消</button></div>
+<button id="roi" data-icon="crop">框选</button><div class="zoom"><button id="minus" aria-label="缩小" data-icon="minus"></button><button id="scale" title="恢复初始缩放">100%</button><button id="plus" aria-label="放大" data-icon="plus"></button><button id="fit" title="适应窗口" aria-label="适应窗口" data-icon="fit"></button></div></div>
+</section>
+<aside><section class="controls"><h2 data-icon="tune">处理设置</h2>
+<div id="presets" hidden><button data-m="full">优先保留细线</button><button data-m="repeat">均衡处理</button><button data-m="direction">加强底纹抑制</button><p id="description"></p></div><label class="advanced" for="method">处理方法</label>
+<select id="method" class="advanced"><option value="repeat">相邻重复性约束</option><option value="direction">方向补偿</option><option value="full">原版 · 局部细节保护</option><option value="local">局部抑制 · 无保护</option><option value="baseline">全局陷波</option></select>
+<div class="row"><label for="strength">底纹抑制强度</label><output id="sv"></output></div>
+<input type="range" id="strength" min="0" max="100" value="90">
+<div class="switches advanced">
+<label>局部细节保护<input type="checkbox" id="protect" checked></label>
+<label>方向补偿<input type="checkbox" id="direction" checked></label>
+<label>相邻重复性约束<input type="checkbox" id="repeat" checked></label></div>
+<div class="row advanced"><label for="beta">补偿系数 β</label><output id="bv"></output></div>
+<input type="range" id="beta" class="advanced" min="0" max="100" value="85">
+</section>
+<section class="metrics"><div class="row"><h2 data-icon="chart">分析结果</h2><button id="info" data-icon="info" title="指标说明" aria-label="指标说明"></button></div>
+<div class="numbers"><div><small>频带抑制量</small><strong id="db">—</strong> <em>dB</em></div><div><small>频谱峰数</small><strong id="peaks">—</strong></div></div>
+<div id="spectra"><button id="before"><img alt="">输入频谱</button><button id="after"><img alt="">输出频谱</button></div>
+<div class="row advanced"><span>平均保护权重</span><b id="weight">—</b></div><div class="row advanced"><span>计算耗时</span><b id="time">—</b></div></section></aside></div>
+<footer><span id="detail"></span><span id="hint">拖动分界线对比 · 滚轮缩放 · 拖动图像平移</span></footer></main>
+<dialog id="modal"><button id="close" data-icon="close" aria-label="关闭"></button><article id="body"></article></dialog><div id="toast" role="status" hidden></div>
+<script src="/ui/app.js"></script></body></html>
